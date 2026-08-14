@@ -12,7 +12,7 @@ const { getAllRequests } = require('./services/outflow');
 const manual = require('./services/manual');
 
 const PORT = parseInt(process.env.PORT || '4000', 10);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD = process.env.TRACKER_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const COOKIE = 'aic_tracker_session';
