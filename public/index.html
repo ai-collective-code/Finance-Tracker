@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Finance Tracker — AI Collective</title>
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="%232a78d6"/><text x="32" y="44" font-size="34" font-family="system-ui,sans-serif" font-weight="700" fill="white" text-anchor="middle">₹</text></svg>'>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- login page (shown when TRACKER_PASSWORD is configured on the server) -->
+<div id="gate">
+  <form class="gate-card" id="gateForm">
+    <div class="brand-mark" aria-hidden="true">₹</div>
+    <h2>Sign in</h2>
+    <p>Finance Tracker · AI Collective. Company financials are behind this password.</p>
+    <label for="gatePassword">Password</label>
+    <div class="pw-wrap">
+      <input type="password" id="gatePassword" autocomplete="current-password" required>
+      <button type="button" class="btn btn-sm btn-ghost pw-toggle" id="pwToggle"
+              aria-label="Show password" aria-pressed="false">Show</button>
+    </div>
+    <div class="form-error" id="gateError" role="alert"></div>
+    <button type="submit" class="btn btn-primary" id="gateSubmit" style="width:100%;margin-top:16px;">Sign in</button>
+    <p class="gate-hint">The password is set on the server, in <code>.env</code> → <code>TRACKER_PASSWORD</code>.</p>
+  </form>
+</div>
+
+<header class="appbar">
+  <div class="appbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">₹</div>
+      <div>
+        <div class="brand-name">Finance Tracker</div>
+        <div class="brand-sub">AI Collective</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="appbar-actions">
+      <button class="btn btn-sm" id="refreshBtn">Refresh</button>
+      <button class="btn btn-sm btn-ghost" id="logoutBtn" hidden>Sign out</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap" id="app" hidden>
+
+  <div class="page-head">
+    <h1>Company cash, one screen</h1>
+    <p class="sub">
+      Outflow is pulled live from the partner-invoice project the moment Finance disburses a
+      request. Cash in and pending collections are entered here.
+    </p>
+  </div>
+
+  <!-- one filter row — scopes every chart, stat and table below it -->
+  <div class="filters" role="group" aria-label="Reporting period">
+    <div class="seg" role="group" aria-label="Period length">
+      <button class="seg-btn" data-months="3"  aria-pressed="false">3M</button>
+      <button class="seg-btn" data-months="6"  aria-pressed="true">6M</button>
+      <button class="seg-btn" data-months="12" aria-pressed="false">12M</button>
+      <button class="seg-btn" data-months="24" aria-pressed="false">24M</button>
+    </div>
+    <div class="field-inline">
+      <span>Ending</span>
+      <input type="month" id="endMonth" aria-label="Period ending month">
+    </div>
+    <div class="spacer"></div>
+    <span class="refreshed" id="refreshedAt"></span>
+  </div>
+
+  <div class="strip" id="connStrip"></div>
+  <div id="banners"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <!-- cashflow chart: two plots, one shared x-axis — never a dual-axis chart -->
+  <section class="panel" id="chartPanel">
+    <div class="panel-head">
+      <h2>Cashflow</h2>
+      <div class="spacer"></div>
+      <div class="legend-row" id="chartLegend" aria-hidden="true">
+        <span class="key"><span class="key-rect" style="background:var(--series-in)"></span>Cash in</span>
+        <span class="key"><span class="key-rect" style="background:var(--series-out)"></span>Cash out</span>
+      </div>
+    </div>
+    <p class="desc">Closing balance trend, and cash in against cash out for each month. Hover or focus a month for exact figures; the monthly summary below is the same data as a table.</p>
+    <div class="chart-mount" id="chartMount" aria-describedby="ledgerTable"></div>
+  </section>
+
+  <!-- profit & loss -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Profit &amp; loss</h2>
+      <span class="pill pill-mute">Cash basis</span>
+    </div>
+    <p class="desc">
+      Revenue less costs for each month. Gross profit deducts direct project costs (vendors);
+      operating profit deducts everything else too. Requests still awaiting approval are excluded —
+      they are commitments, not costs incurred.
+    </p>
+    <div class="cards" id="pnlCards" style="margin-bottom:16px;"></div>
+    <div class="scroll"><table id="pnlTable"></table></div>
+    <p class="footnote" id="pnlNotes" style="text-align:left;margin-top:14px;"></p>
+  </section>
+
+  <!-- monthly ledger — the chart's table view -->
+  <section class="panel">
+    <div class="panel-head"><h2>Monthly summary</h2></div>
+    <p class="desc">Cash in, cash out split by source, net movement and the running closing balance.</p>
+    <div class="scroll"><table id="ledgerTable"></table></div>
+  </section>
+
+  <!-- balance & reconciliation -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Bank position</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="saveBalances">Save</button>
+    </div>
+    <p class="desc">
+      The opening balance anchors the running closing balance. The actual balance is what your
+      bank statement says today — the tracker reconciles the two and flags any gap.
+    </p>
+    <div class="grid-2">
+      <div>
+        <label for="openingBalance">Opening balance at start of period</label>
+        <input type="number" step="100" id="openingBalance">
+        <div style="height:12px"></div>
+        <label for="openingBalanceDate">Opening balance is dated</label>
+        <input type="date" id="openingBalanceDate">
+      </div>
+      <div>
+        <label for="actualBankBalance">Actual bank balance today</label>
+        <input type="number" step="100" id="actualBankBalance">
+        <div id="reconNote" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- cash inflow -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Cash in — received</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="inflow">Add cash in</button>
+    </div>
+    <p class="desc">Client money actually received. The invoice project does not track income, so these are entered here.</p>
+    <div class="scroll"><table id="inflowTable"></table></div>
+  </section>
+
+  <!-- pending collections -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Pending collections — owed to us</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="pending">Add pending</button>
+    </div>
+    <p class="desc">
+      Invoiced but not yet received. "Mark received" books the cash-in entry and closes the item
+      in one step, so nothing gets counted twice.
+    </p>
+    <div class="scroll"><table id="pendingTable"></table></div>
+  </section>
+
+  <!-- outflow from invoice project -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Cash out — disbursed via invoice project</h2>
+      <span class="badge badge-live"><span class="dot"></span>Live</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="toggleOutRows" aria-expanded="false">Show transactions</button>
+    </div>
+    <p class="desc">
+      Requests that reached <strong>Disbursed</strong> in the approval pipeline — money that has
+      actually left the bank. Each payment is booked in the month it was disbursed, not the month
+      the invoice was raised.
+    </p>
+    <div class="scroll"><table id="outflowTable"></table></div>
+    <div class="scroll-y" id="outflowRows" hidden style="margin-top:16px;"><table id="outflowRowsTable"></table></div>
+  </section>
+
+  <!-- full invoice register -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>All invoice requests</h2>
+      <span class="badge badge-live"><span class="dot"></span>Live</span>
+      <div class="spacer"></div>
+      <input type="search" id="invSearch" placeholder="Search payee, purpose, project, ID…"
+             aria-label="Search invoice requests" style="width:min(260px, 100%);">
+    </div>
+    <p class="desc">
+      Every request in the invoice project — pending, in approval, disbursed and rejected.
+      Pick a stage to filter; amounts total for whatever is shown.
+    </p>
+    <div class="chip-row" id="invStatusChips" role="group" aria-label="Filter by stage"></div>
+    <div class="scroll-y"><table id="invoicesTable"></table></div>
+  </section>
+
+  <!-- payables pipeline -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Payables pipeline — approved or awaiting approval</h2>
+      <span class="badge badge-live"><span class="dot"></span>Live</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="togglePayRows" aria-expanded="false">Show transactions</button>
+    </div>
+    <p class="desc">
+      Committed but unpaid — this is cash that will leave soon. Not included in the cash-out
+      figures above.
+    </p>
+    <div id="agingViz"></div>
+    <div class="grid-2">
+      <div>
+        <h3 class="sub-h">By approval stage</h3>
+        <div class="scroll"><table id="payStageTable"></table></div>
+      </div>
+      <div>
+        <h3 class="sub-h">By waiting time</h3>
+        <div class="scroll"><table id="payAgingTable"></table></div>
+      </div>
+    </div>
+    <div class="scroll-y" id="payRows" hidden style="margin-top:16px;">
+      <table id="payRowsTable"></table>
+    </div>
+  </section>
+
+  <!-- other outflow -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Other cash out — paid outside the pipeline</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="outflow">Add outflow</button>
+    </div>
+    <p class="desc">
+      Subscriptions on card, GST challans, rent, bank charges — anything that never went through
+      an approval request.
+    </p>
+    <div class="scroll"><table id="manualOutTable"></table></div>
+  </section>
+
+  <!-- project milestones & delay tracking -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Project milestones &amp; collection delays</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="milestones">Add milestone</button>
+    </div>
+    <p class="desc">
+      Plan each project's completion, invoice and collection dates, then record what actually
+      happened. The delay columns compare the two, so slippage shows up as a number instead of a hunch.
+    </p>
+    <div class="cards" id="milestoneCards" style="margin-bottom:16px;"></div>
+    <div class="scroll"><table id="milestoneTable"></table></div>
+  </section>
+
+  <!-- compliance calendar -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Compliance calendar</h2>
+      <span class="badge badge-manual"><span class="dot"></span>Manual</span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="compliance">Add deadline</button>
+    </div>
+    <p class="desc">
+      Statutory and regulatory deadlines — TDS, PF/ESI, ROC, licence renewals, audits. Anything
+      overdue or due within 14 days is flagged at the top of this screen.
+    </p>
+    <div class="scroll"><table id="complianceTable"></table></div>
+  </section>
+
+  <!-- GST -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>GST position</h2>
+      <div class="spacer"></div>
+      <button class="btn btn-sm btn-primary" data-add="gst">Add liability</button>
+    </div>
+    <p class="desc">
+      Input credit is derived from GST on the purchase invoices you disbursed. Output liability
+      (GSTR-3B) is entered manually — the invoice project has no sales data.
+    </p>
+    <div class="grid-2">
+      <div>
+        <h3 class="sub-h">Input credit on purchases <span class="badge badge-live"><span class="dot"></span>Live</span></h3>
+        <div class="scroll"><table id="gstInputTable"></table></div>
+      </div>
+      <div>
+        <h3 class="sub-h">Liability to pay <span class="badge badge-manual"><span class="dot"></span>Manual</span></h3>
+        <div class="scroll"><table id="gstLiabTable"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- breakdowns -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Where the money went</h2>
+      <span class="badge badge-live"><span class="dot"></span>Live</span>
+    </div>
+    <p class="desc">Disbursed spend for the selected period, grouped by payee and by project.</p>
+    <div class="grid-2">
+      <div>
+        <h3 class="sub-h">Top vendors</h3>
+        <div class="scroll"><table id="vendorTable"></table></div>
+        <h3 class="sub-h" style="margin-top:20px;">Salary by employee</h3>
+        <div class="scroll"><table id="employeeTable"></table></div>
+      </div>
+      <div>
+        <h3 class="sub-h">By project</h3>
+        <div class="scroll"><table id="projectTable"></table></div>
+        <h3 class="sub-h" style="margin-top:20px;">Active subscriptions</h3>
+        <div class="scroll"><table id="subsTable"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footnote" id="footnote"></p>
+</div>
+
+<div class="skeleton" id="loading">Loading financial data…</div>
+
+<!-- add/edit modal -->
+<dialog id="formDialog">
+  <form id="entryForm" method="dialog">
+    <div class="dialog-head">
+      <h3 id="dialogTitle">Add entry</h3>
+      <p id="dialogHint"></p>
+    </div>
+    <div class="dialog-body" id="dialogBody"></div>
+    <div class="dialog-foot">
+      <button type="button" class="btn" id="dialogCancel">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="dialogSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
